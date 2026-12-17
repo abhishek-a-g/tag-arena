@@ -119,6 +119,7 @@ export function HowToPlayScreen({ navigation }: HowToPlayScreenProps): React.JSX
               fullWidth={true}
               onPress={() => navigation.navigate('BluetoothLobby', { mode: 'host' })}
               style={styles.actionButton}
+              accessibilityLabel="Enter Bluetooth multiplayer lobby"
             />
 
             <Button
@@ -127,6 +128,7 @@ export function HowToPlayScreen({ navigation }: HowToPlayScreenProps): React.JSX
               size="md"
               fullWidth={true}
               onPress={() => navigation.navigate('Home')}
+              accessibilityLabel="Return to main home screen"
             />
           </View>
         </View>

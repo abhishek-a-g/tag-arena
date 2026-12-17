@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, useWindowDimensions } from 'react-native';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { Button } from '../components/Button';
@@ -6,12 +6,43 @@ import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
 import { COLORS } from '../theme/colors';
 import { useSettings } from '../context/SettingsContext';
+import { GameHistoryRepository } from '../database/GameHistoryRepository';
+import type { CareerStatistics } from '../database/types';
 import type { HomeScreenProps } from '../types/navigation';
 
 export function HomeScreen({ navigation }: HomeScreenProps): React.JSX.Element {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
   const { settings } = useSettings();
+
+  const [careerStats, setCareerStats] = useState<CareerStatistics>({
+    totalMatches: 0,
+    victories: 0,
+    defeats: 0,
+    draws: 0,
+    winRate: 0,
+    highScore: 0,
+    totalTags: 0,
+    averageAccuracy: 0,
+  });
+
+  const repo = React.useMemo(() => new GameHistoryRepository(), []);
+
+  useEffect(() => {
+    let isMounted = true;
+    repo
+      .getCareerStatistics()
+      .then(stats => {
+        if (isMounted) setCareerStats(stats);
+      })
+      .catch(() => {
+        // Silently fallback if database is initializing
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [repo]);
 
   return (
     <ScreenContainer scrollable={true}>
@@ -40,6 +71,30 @@ export function HomeScreen({ navigation }: HomeScreenProps): React.JSX.Element {
               </View>
               <Badge label="ONLINE" variant="success" size="sm" />
             </View>
+
+            {/* Real Career Stats Readout */}
+            <View style={styles.careerRow}>
+              <View style={styles.careerStat}>
+                <Text style={styles.careerStatLabel}>MATCHES</Text>
+                <Text style={styles.careerStatValue}>{careerStats.totalMatches}</Text>
+              </View>
+              <View style={styles.careerStat}>
+                <Text style={styles.careerStatLabel}>VICTORIES</Text>
+                <Text style={[styles.careerStatValue, styles.careerWinText]}>
+                  {careerStats.victories}
+                </Text>
+              </View>
+              <View style={styles.careerStat}>
+                <Text style={styles.careerStatLabel}>WIN RATE</Text>
+                <Text style={styles.careerStatValue}>{careerStats.winRate}%</Text>
+              </View>
+              <View style={styles.careerStat}>
+                <Text style={styles.careerStatLabel}>HIGH SCORE</Text>
+                <Text style={[styles.careerStatValue, styles.careerAccentText]}>
+                  {careerStats.highScore}
+                </Text>
+              </View>
+            </View>
           </Card>
         </View>
 
@@ -54,6 +109,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): React.JSX.Element {
             fullWidth={true}
             onPress={() => navigation.navigate('BluetoothLobby', { mode: 'host' })}
             style={styles.mainActionButton}
+            accessibilityLabel="Create Bluetooth tournament as host"
           />
 
           <Button
@@ -63,6 +119,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): React.JSX.Element {
             fullWidth={true}
             onPress={() => navigation.navigate('BluetoothLobby', { mode: 'join' })}
             style={styles.actionButton}
+            accessibilityLabel="Join nearby Bluetooth tournament"
           />
 
           <View style={styles.divider} />
@@ -76,6 +133,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): React.JSX.Element {
               fullWidth={true}
               onPress={() => navigation.navigate('GameHistory')}
               style={styles.utilityButton}
+              accessibilityLabel="View persistent SQLite game history"
             />
           </View>
 
@@ -86,6 +144,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): React.JSX.Element {
               size="md"
               onPress={() => navigation.navigate('HowToPlay')}
               style={styles.halfButton}
+              accessibilityLabel="Read how to play field manual"
             />
             <Button
               title="SETTINGS"
@@ -93,6 +152,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): React.JSX.Element {
               size="md"
               onPress={() => navigation.navigate('Settings')}
               style={styles.halfButton}
+              accessibilityLabel="Open audio, haptic, and match settings"
             />
           </View>
         </View>
@@ -178,7 +238,7 @@ const styles = StyleSheet.create({
   },
   playerCard: {
     width: '100%',
-    maxWidth: 340,
+    maxWidth: 360,
     marginTop: 8,
   },
   playerCardRow: {
@@ -197,6 +257,35 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.textPrimary,
     marginTop: 2,
+  },
+  careerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+    marginTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  careerStat: {
+    alignItems: 'center',
+  },
+  careerStatLabel: {
+    fontSize: 8,
+    fontWeight: '800',
+    color: COLORS.textMuted,
+    letterSpacing: 0.8,
+  },
+  careerStatValue: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: COLORS.textPrimary,
+    marginTop: 2,
+  },
+  careerWinText: {
+    color: COLORS.primary,
+  },
+  careerAccentText: {
+    color: COLORS.accent,
   },
   actionsSection: {
     flex: 1,

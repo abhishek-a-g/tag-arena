@@ -9,6 +9,7 @@ import {
   type TextStyle,
 } from 'react-native';
 import { COLORS } from '../theme/colors';
+import { feedback } from '../services/feedback/FeedbackService';
 
 export type ButtonVariant =
   'primary' | 'secondary' | 'accent' | 'danger' | 'success' | 'outline' | 'ghost';
@@ -43,9 +44,14 @@ export function Button({
 }: ButtonProps): React.JSX.Element {
   const isInteractive = !disabled && !loading;
 
+  const handlePress = (): void => {
+    feedback.onButtonTap();
+    onPress();
+  };
+
   return (
     <TouchableOpacity
-      onPress={onPress}
+      onPress={handlePress}
       disabled={!isInteractive}
       activeOpacity={0.75}
       accessibilityRole="button"

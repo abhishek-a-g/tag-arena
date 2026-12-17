@@ -80,6 +80,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): React.JSX.E
               placeholderTextColor={COLORS.textMuted}
               maxLength={16}
               autoCapitalize="characters"
+              accessibilityLabel="Player callsign nickname input"
             />
             <Text style={styles.inputHelp}>
               Max 16 characters. Displayed on arena leaderboards.
@@ -99,6 +100,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): React.JSX.E
                 onValueChange={setSoundEnabled}
                 trackColor={{ false: COLORS.border, true: COLORS.primaryDark }}
                 thumbColor={soundEnabled ? COLORS.primaryLight : '#94A3B8'}
+                accessibilityLabel="Toggle sound effects"
               />
             </View>
 
@@ -114,6 +116,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): React.JSX.E
                 onValueChange={setHapticEnabled}
                 trackColor={{ false: COLORS.border, true: COLORS.primaryDark }}
                 thumbColor={hapticEnabled ? COLORS.primaryLight : '#94A3B8'}
+                accessibilityLabel="Toggle haptic vibration feedback"
               />
             </View>
           </Card>

@@ -1,5 +1,13 @@
-import React, { createContext, useContext, useState, useMemo, type ReactNode } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useMemo,
+  useEffect,
+  type ReactNode,
+} from 'react';
 import type { GameSettings } from '../types/game';
+import { feedback } from '../services/feedback/FeedbackService';
 
 const DEFAULT_SETTINGS: GameSettings = {
   soundEnabled: true,
@@ -19,6 +27,10 @@ const SettingsContext = createContext<SettingsContextValue | undefined>(undefine
 
 export function SettingsProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
+
+  useEffect(() => {
+    feedback.updateConfig(settings.soundEnabled, settings.hapticFeedbackEnabled);
+  }, [settings.soundEnabled, settings.hapticFeedbackEnabled]);
 
   const updateSettings = (partial: Partial<GameSettings>): void => {
     setSettings(prev => ({ ...prev, ...partial }));

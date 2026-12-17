@@ -11,6 +11,7 @@ import { COLORS } from '../theme/colors';
 import { useSettings } from '../context/SettingsContext';
 import { useArenaCamera } from '../services/camera/useArenaCamera';
 import { formatTimer, determineOutcome } from '../core/utils';
+import { feedback } from '../services/feedback/FeedbackService';
 import type { GameScreenProps } from '../types/navigation';
 import type { TargetItem, GameResultData } from '../types/game';
 
@@ -26,6 +27,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
   const [countdown, setCountdown] = useState<number>(3); // 3, 2, 1, 0 (active)
   const [timeLeft, setTimeLeft] = useState<number>(totalDuration);
   const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [showEndConfirmation, setShowEndConfirmation] = useState<boolean>(false);
   const [score, setScore] = useState<number>(0);
   const [tagsHit, setTagsHit] = useState<number>(0);
   const [shotsFired, setShotsFired] = useState<number>(0);
@@ -58,7 +60,13 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
 
     if (isReadyForCombat && countdown > 0) {
       const timer = setTimeout(() => {
-        setCountdown(prev => prev - 1);
+        setCountdown(prev => {
+          if (prev <= 1) {
+            feedback.onMatchStart();
+            return 0;
+          }
+          return prev - 1;
+        });
       }, 1000);
       return () => {
         clearTimeout(timer);
@@ -73,6 +81,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
 
     const accuracy = shotsFired > 0 ? Math.min(100, Math.round((tagsHit / shotsFired) * 100)) : 100;
     const outcome = determineOutcome(score);
+    feedback.onMatchCompleted(outcome === 'VICTORY');
 
     const results: GameResultData = {
       matchId: `match-${Date.now()}`,
@@ -148,6 +157,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
     setScore(prev => prev + target.points);
     setIsLocked(true);
     setHitFeedback(`+${target.points} TAG!`);
+    feedback.onTagHit(target.type === 'bonus');
 
     setTimeout(() => {
       setIsLocked(false);
@@ -160,6 +170,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
     if (countdown > 0 || isPaused) return;
     setShotsFired(prev => prev + 1);
     setHitFeedback('MISS');
+    feedback.onTagMiss();
     setTimeout(() => {
       setHitFeedback(null);
     }, 300);
@@ -301,13 +312,15 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
               size="sm"
               onPress={() => setIsPaused(true)}
               style={styles.headerButton}
+              accessibilityLabel="Pause combat match"
             />
             <Button
               title="END"
               variant="danger"
               size="sm"
-              onPress={handleEndGame}
+              onPress={() => setShowEndConfirmation(true)}
               style={styles.headerButton}
+              accessibilityLabel="End combat match"
             />
           </View>
         </View>
@@ -376,11 +389,47 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
               variant="danger"
               size="md"
               fullWidth={true}
+              onPress={() => setShowEndConfirmation(true)}
+              style={styles.pauseButton}
+              accessibilityLabel="Terminate tournament match"
+            />
+          </Card>
+        </View>
+      </Modal>
+
+      {/* Tournament End Confirmation Dialog Modal */}
+      <Modal visible={showEndConfirmation} transparent={true} animationType="fade">
+        <View style={styles.pauseBackdrop}>
+          <Card style={styles.pauseCard} variant="danger" highlighted={true}>
+            <Text style={styles.pauseTitle}>TERMINATE MATCH?</Text>
+            <Text style={styles.pauseSubtitle}>CONFIRMATION REQUIRED</Text>
+
+            <Text style={styles.confirmDescription}>
+              Are you sure you want to end this tournament match early? All in-progress combat
+              scores and telemetry will be finalized and archived to SQLite.
+            </Text>
+
+            <Button
+              title="CONFIRM & TERMINATE"
+              variant="danger"
+              size="md"
+              fullWidth={true}
               onPress={() => {
+                setShowEndConfirmation(false);
                 setIsPaused(false);
                 handleEndGame();
               }}
               style={styles.pauseButton}
+              accessibilityLabel="Confirm early match termination"
+            />
+
+            <Button
+              title="RESUME COMBAT"
+              variant="outline"
+              size="md"
+              fullWidth={true}
+              onPress={() => setShowEndConfirmation(false)}
+              accessibilityLabel="Cancel termination and resume match"
             />
           </Card>
         </View>
@@ -706,5 +755,12 @@ const styles = StyleSheet.create({
   },
   pauseButton: {
     marginBottom: 10,
+  },
+  confirmDescription: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginBottom: 20,
   },
 });

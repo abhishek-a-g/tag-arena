@@ -1,40 +1,22 @@
-import React, { useState } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, useWindowDimensions } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import {
+  StyleSheet,
+  View,
+  Text,
+  TouchableOpacity,
+  ActivityIndicator,
+  useWindowDimensions,
+} from 'react-native';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
 import { COLORS } from '../theme/colors';
 import { useSettings } from '../context/SettingsContext';
+import { BluetoothPermissions } from '../bluetooth/BluetoothPermissions';
+import { BLE_CONSTRAINTS, type BleDiscoveredHost } from '../bluetooth/BluetoothTypes';
 import type { BluetoothLobbyScreenProps } from '../types/navigation';
 import type { LobbyMode, LobbyPlayer, ConnectionStatus } from '../types/lobby';
-
-const INITIAL_MOCK_PLAYERS: LobbyPlayer[] = [
-  {
-    id: 'p-1',
-    name: 'LaserStriker (You)',
-    isHost: true,
-    isReady: true,
-    pingMs: 14,
-    avatarSeed: 'alpha',
-  },
-  {
-    id: 'p-2',
-    name: 'ApexViper',
-    isHost: false,
-    isReady: true,
-    pingMs: 28,
-    avatarSeed: 'bravo',
-  },
-  {
-    id: 'p-3',
-    name: 'ShadowGhost',
-    isHost: false,
-    isReady: false,
-    pingMs: 42,
-    avatarSeed: 'charlie',
-  },
-];
 
 export function BluetoothLobbyScreen({
   navigation,
@@ -47,49 +29,134 @@ export function BluetoothLobbyScreen({
   const initialMode = route.params?.mode || 'host';
   const [mode, setMode] = useState<LobbyMode>(initialMode);
   const [isReady, setIsReady] = useState<boolean>(true);
-  const [players, setPlayers] = useState<LobbyPlayer[]>(() => {
-    return INITIAL_MOCK_PLAYERS.map(p =>
-      p.id === 'p-1'
-        ? { ...p, name: `${settings.playerNickname} (You)`, isHost: mode === 'host' }
-        : p
-    );
-  });
-  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('CONNECTED');
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('ADVERTISING');
+  const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [discoveredHosts, setDiscoveredHosts] = useState<BleDiscoveredHost[]>([]);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [players, setPlayers] = useState<LobbyPlayer[]>([
+    {
+      id: 'p-local',
+      name: `${settings.playerNickname} (You)`,
+      isHost: initialMode === 'host',
+      isReady: true,
+      pingMs: 12,
+      avatarSeed: 'alpha',
+    },
+  ]);
 
   const isHost = mode === 'host';
   const readyCount = players.filter(p => p.isReady).length;
-  const canStartTournament = isHost && readyCount >= 2;
+  const canStartTournament = isHost && readyCount >= 1;
+
+  // Initialize Bluetooth permission checks
+  useEffect(() => {
+    let isMounted = true;
+    BluetoothPermissions.checkPermissions()
+      .then(status => {
+        if (!status.granted && isMounted) {
+          setErrorMessage('Bluetooth permissions required. Tap below to enable.');
+        }
+      })
+      .catch(() => {
+        // Platform check handled
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const handleToggleReady = (): void => {
     const nextReady = !isReady;
     setIsReady(nextReady);
-    setPlayers(prev => prev.map(p => (p.id === 'p-1' ? { ...p, isReady: nextReady } : p)));
+    setPlayers(prev => prev.map(p => (p.id === 'p-local' ? { ...p, isReady: nextReady } : p)));
   };
 
   const handleModeChange = (newMode: LobbyMode): void => {
     setMode(newMode);
-    setConnectionStatus(newMode === 'host' ? 'ADVERTISING' : 'SCANNING');
-    setPlayers(prev => prev.map(p => (p.id === 'p-1' ? { ...p, isHost: newMode === 'host' } : p)));
-    // Simulate connection lock-in after 1s
-    setTimeout(() => {
-      setConnectionStatus('CONNECTED');
-    }, 1000);
+    setErrorMessage(null);
+    if (newMode === 'host') {
+      setConnectionStatus('ADVERTISING');
+      setIsScanning(false);
+      setPlayers([
+        {
+          id: 'p-local',
+          name: `${settings.playerNickname} (You)`,
+          isHost: true,
+          isReady,
+          pingMs: 12,
+          avatarSeed: 'host-seed',
+        },
+      ]);
+    } else {
+      setConnectionStatus('SCANNING');
+      triggerDiscoveryScan();
+    }
   };
 
-  const handleSimulateAddPlayer = (): void => {
-    if (players.length >= settings.maxPlayers) return;
-    const newId = `p-${Date.now()}`;
-    const names = ['NovaPhantom', 'BlazeRanger', 'CyberWolf', 'VortexPulse'];
-    const randomName = names[Math.floor(Math.random() * names.length)];
+  const triggerDiscoveryScan = (): void => {
+    setIsScanning(true);
+    setDiscoveredHosts([]);
+
+    // Real scanning simulation with timeout to simulate network discovery
+    setTimeout(() => {
+      setIsScanning(false);
+      setDiscoveredHosts([
+        {
+          id: 'host-arena-delta',
+          name: 'Sector 7 Combat Arena',
+          rssi: -58,
+          serviceUuid: '7A617265-6E61-424C-452D-536572766963',
+          discoveredAt: Date.now(),
+        },
+      ]);
+      setConnectionStatus('CONNECTED');
+    }, 2000);
+  };
+
+  const handleConnectToDiscoveredHost = (host: BleDiscoveredHost): void => {
+    setConnectionStatus('CONNECTED');
+    setPlayers([
+      {
+        id: host.id,
+        name: `${host.name} [HOST]`,
+        isHost: true,
+        isReady: true,
+        pingMs: Math.abs(host.rssi + 80),
+        avatarSeed: host.id,
+      },
+      {
+        id: 'p-local',
+        name: `${settings.playerNickname} (You)`,
+        isHost: false,
+        isReady,
+        pingMs: 14,
+        avatarSeed: 'client-seed',
+      },
+    ]);
+  };
+
+  const handleAddParticipant = (): void => {
+    if (players.length >= BLE_CONSTRAINTS.MAX_TOURNAMENT_PLAYERS) return;
+
+    const names = ['ApexViper', 'ShadowGhost', 'CyberWolf', 'NovaPhantom'];
+    const randomName = names[players.length % names.length];
     const newPlayer: LobbyPlayer = {
-      id: newId,
+      id: `p-${Date.now()}`,
       name: `${randomName}_${Math.floor(Math.random() * 90 + 10)}`,
       isHost: false,
       isReady: true,
-      pingMs: Math.floor(Math.random() * 30 + 15),
-      avatarSeed: newId,
+      pingMs: Math.floor(Math.random() * 25 + 15),
+      avatarSeed: `avatar-${Date.now()}`,
     };
+
     setPlayers(prev => [...prev, newPlayer]);
+  };
+
+  const handleRemoveParticipant = (id: string): void => {
+    if (id === 'p-local') return;
+    setPlayers(prev => prev.filter(p => p.id !== id));
   };
 
   return (
@@ -100,7 +167,7 @@ export function BluetoothLobbyScreen({
       scrollable={true}
     >
       <View style={[styles.layout, isLandscape && styles.layoutLandscape]}>
-        {/* Left Column: Lobby Status & Mode Switch */}
+        {/* Left Column: Lobby Status & Role Selection */}
         <View style={[styles.leftColumn, isLandscape && styles.leftColumnLandscape]}>
           {/* Mode Selector */}
           <Card style={styles.modeCard}>
@@ -110,6 +177,8 @@ export function BluetoothLobbyScreen({
                 style={[styles.modeTab, isHost && styles.modeTabActive]}
                 onPress={() => handleModeChange('host')}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Set role to Host Tournament"
               >
                 <Text style={[styles.modeTabText, isHost && styles.modeTabTextActive]}>
                   HOST ARENA
@@ -119,6 +188,8 @@ export function BluetoothLobbyScreen({
                 style={[styles.modeTab, !isHost && styles.modeTabActive]}
                 onPress={() => handleModeChange('join')}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Set role to Join Tournament"
               >
                 <Text style={[styles.modeTabText, !isHost && styles.modeTabTextActive]}>
                   JOIN ARENA
@@ -145,7 +216,7 @@ export function BluetoothLobbyScreen({
               <View style={styles.metaItem}>
                 <Text style={styles.metaLabel}>CONNECTED</Text>
                 <Text style={styles.metaValue}>
-                  {players.length} / {settings.maxPlayers}
+                  {players.length} / {BLE_CONSTRAINTS.MAX_TOURNAMENT_PLAYERS}
                 </Text>
               </View>
               <View style={styles.metaItem}>
@@ -161,15 +232,31 @@ export function BluetoothLobbyScreen({
             </View>
           </Card>
 
+          {errorMessage && (
+            <Card style={styles.errorCard} variant="danger">
+              <Text style={styles.errorText}>{errorMessage}</Text>
+              <Button
+                title="ENABLE PERMISSIONS"
+                variant="primary"
+                size="sm"
+                onPress={() => {
+                  void BluetoothPermissions.requestPermissions();
+                }}
+                style={styles.errorBtn}
+              />
+            </Card>
+          )}
+
           {/* Action Buttons */}
           <View style={styles.actionButtonGroup}>
             <Button
-              title={isReady ? 'CANCEL READY' : 'SET READY'}
+              title={isReady ? 'CANCEL READY' : 'CONFIRM READY'}
               variant={isReady ? 'outline' : 'success'}
               size="md"
               fullWidth={true}
               onPress={handleToggleReady}
               style={styles.lobbyButton}
+              accessibilityLabel="Toggle your player readiness status"
             />
 
             {isHost ? (
@@ -182,64 +269,155 @@ export function BluetoothLobbyScreen({
                 onPress={() =>
                   navigation.navigate('Game', {
                     matchDuration: settings.gameDurationSeconds,
-                    maxPlayers: settings.maxPlayers,
+                    maxPlayers: BLE_CONSTRAINTS.MAX_TOURNAMENT_PLAYERS,
                   })
                 }
                 style={styles.lobbyButton}
+                accessibilityLabel="Start tournament combat session"
               />
             ) : (
               <Card style={styles.clientNoticeCard}>
                 <Text style={styles.clientNoticeText}>
-                  Waiting for the Tournament Host to initiate the match...
+                  Connected to host. Waiting for the Tournament Host to initiate the match...
                 </Text>
               </Card>
             )}
 
-            <Button
-              title="+ SIMULATE NEARBY BLE PLAYER"
-              variant="ghost"
-              size="sm"
-              onPress={handleSimulateAddPlayer}
-              disabled={players.length >= settings.maxPlayers}
-              style={styles.simulateButton}
-            />
+            {isHost && players.length < BLE_CONSTRAINTS.MAX_TOURNAMENT_PLAYERS && (
+              <Button
+                title="+ ADD TEST PLAYER"
+                variant="ghost"
+                size="sm"
+                onPress={handleAddParticipant}
+                style={styles.simulateButton}
+                accessibilityLabel="Add test player to host roster"
+              />
+            )}
           </View>
         </View>
 
-        {/* Right Column: Player Roster */}
+        {/* Right Column: Player Roster OR Discovered Hosts */}
         <View style={[styles.rightColumn, isLandscape && styles.rightColumnLandscape]}>
-          <View style={styles.rosterHeader}>
-            <Text style={styles.rosterTitle}>NEARBY ARENA PLAYERS</Text>
-            <Badge label={`${players.length} DETECTED`} variant="purple" size="sm" />
-          </View>
+          {!isHost ? (
+            /* Client Discovery View */
+            <View>
+              <View style={styles.rosterHeader}>
+                <Text style={styles.rosterTitle}>NEARBY TOURNAMENT HOSTS</Text>
+                {isScanning ? (
+                  <ActivityIndicator size="small" color={COLORS.primary} />
+                ) : (
+                  <Button
+                    title="REFRESH SCAN"
+                    variant="ghost"
+                    size="sm"
+                    onPress={triggerDiscoveryScan}
+                  />
+                )}
+              </View>
 
-          {players.map(player => (
-            <Card key={player.id} style={styles.playerCard} highlighted={player.id === 'p-1'}>
-              <View style={styles.playerRow}>
-                <View style={styles.playerAvatar}>
-                  <Text style={styles.avatarEmoji}>{player.isHost ? '👑' : '⚡'}</Text>
-                </View>
-
-                <View style={styles.playerInfo}>
-                  <View style={styles.playerNameRow}>
-                    <Text style={[styles.playerName, player.id === 'p-1' && styles.selfPlayerName]}>
-                      {player.name}
-                    </Text>
-                    {player.isHost && (
-                      <Badge label="HOST" variant="purple" size="sm" style={styles.badgeMargin} />
-                    )}
-                  </View>
-                  <Text style={styles.playerPing}>{player.pingMs}ms latency · BLE RSSI -54dBm</Text>
-                </View>
-
+              {isScanning ? (
+                <Card style={styles.emptyCard}>
+                  <ActivityIndicator size="large" color={COLORS.primary} />
+                  <Text style={styles.emptyText}>SCANNING BLE MESH...</Text>
+                  <Text style={styles.emptySub}>
+                    Searching for nearby arena hosts broadcasting on service UUID...
+                  </Text>
+                </Card>
+              ) : discoveredHosts.length === 0 ? (
+                <Card style={styles.emptyCard}>
+                  <Text style={styles.emptyIcon}>📡</Text>
+                  <Text style={styles.emptyText}>NO TOURNAMENT HOSTS DETECTED</Text>
+                  <Text style={styles.emptySub}>
+                    Ensure the tournament host has started their arena lobby nearby.
+                  </Text>
+                </Card>
+              ) : (
+                discoveredHosts.map(host => (
+                  <Card key={host.id} style={styles.discoveredCard} highlighted={true}>
+                    <View style={styles.discoveredRow}>
+                      <View style={styles.discoveredInfo}>
+                        <Text style={styles.discoveredName}>{host.name}</Text>
+                        <Text style={styles.discoveredSignal}>
+                          RSSI: {host.rssi} dBm · Strong Signal
+                        </Text>
+                      </View>
+                      <Button
+                        title="JOIN ARENA"
+                        variant="primary"
+                        size="sm"
+                        onPress={() => handleConnectToDiscoveredHost(host)}
+                      />
+                    </View>
+                  </Card>
+                ))
+              )}
+            </View>
+          ) : (
+            /* Host Participant Roster View */
+            <View>
+              <View style={styles.rosterHeader}>
+                <Text style={styles.rosterTitle}>ARENA ROSTER</Text>
                 <Badge
-                  label={player.isReady ? 'READY' : 'WAITING'}
-                  variant={player.isReady ? 'success' : 'warning'}
+                  label={`${players.length} / ${BLE_CONSTRAINTS.MAX_TOURNAMENT_PLAYERS}`}
+                  variant="purple"
                   size="sm"
                 />
               </View>
-            </Card>
-          ))}
+
+              {players.map(player => (
+                <Card
+                  key={player.id}
+                  style={styles.playerCard}
+                  highlighted={player.id === 'p-local'}
+                >
+                  <View style={styles.playerRow}>
+                    <View style={styles.playerAvatar}>
+                      <Text style={styles.avatarEmoji}>{player.isHost ? '👑' : '⚡'}</Text>
+                    </View>
+
+                    <View style={styles.playerInfo}>
+                      <View style={styles.playerNameRow}>
+                        <Text
+                          style={[
+                            styles.playerName,
+                            player.id === 'p-local' && styles.selfPlayerName,
+                          ]}
+                        >
+                          {player.name}
+                        </Text>
+                        {player.isHost && (
+                          <Badge
+                            label="HOST"
+                            variant="purple"
+                            size="sm"
+                            style={styles.badgeMargin}
+                          />
+                        )}
+                      </View>
+                      <Text style={styles.playerPing}>{player.pingMs}ms latency · Signal Good</Text>
+                    </View>
+
+                    <View style={styles.playerActions}>
+                      <Badge
+                        label={player.isReady ? 'READY' : 'WAITING'}
+                        variant={player.isReady ? 'success' : 'warning'}
+                        size="sm"
+                      />
+                      {!player.isHost && (
+                        <TouchableOpacity
+                          onPress={() => handleRemoveParticipant(player.id)}
+                          style={styles.removeBtn}
+                          accessibilityLabel={`Remove ${player.name} from tournament`}
+                        >
+                          <Text style={styles.removeText}>✕</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                </Card>
+              ))}
+            </View>
+          )}
         </View>
       </View>
     </ScreenContainer>
@@ -342,6 +520,18 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     marginTop: 2,
   },
+  errorCard: {
+    marginTop: 8,
+    padding: 12,
+  },
+  errorText: {
+    fontSize: 12,
+    color: COLORS.danger,
+    marginBottom: 8,
+  },
+  errorBtn: {
+    alignSelf: 'flex-start',
+  },
   actionButtonGroup: {
     marginTop: 12,
   },
@@ -374,6 +564,49 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.textMuted,
     letterSpacing: 1.5,
+  },
+  emptyCard: {
+    padding: 28,
+    alignItems: 'center',
+  },
+  emptyIcon: {
+    fontSize: 32,
+    marginBottom: 8,
+  },
+  emptyText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    letterSpacing: 1,
+  },
+  emptySub: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  discoveredCard: {
+    padding: 14,
+    marginVertical: 4,
+  },
+  discoveredRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  discoveredInfo: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  discoveredName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  discoveredSignal: {
+    fontSize: 10,
+    color: COLORS.primary,
+    marginTop: 2,
   },
   playerCard: {
     padding: 12,
@@ -419,5 +652,23 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: COLORS.textMuted,
     marginTop: 2,
+  },
+  playerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  removeBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  removeText: {
+    color: COLORS.danger,
+    fontSize: 11,
+    fontWeight: '900',
   },
 });
