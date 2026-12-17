@@ -24,20 +24,36 @@ Tag Arena combines real-time physical arena mechanics, rear camera integration, 
 ```text
 tag-arena/
 ├── assets/                 # Adaptive app icons, splash screens, and visual assets
-├── __tests__/              # Unit test suites (engine, storage, protocol serialization)
+├── __tests__/              # Unit test suites (components, settings, math utilities)
 ├── src/
-│   ├── core/               # Framework-agnostic game engine and state models
-│   ├── services/           # Hardware and storage adapters (BLE, Camera, SQLite)
-│   ├── components/         # Modular, reusable UI components
-│   ├── hooks/              # Custom React hooks (game state, BLE, camera)
-│   ├── navigation/         # Screen navigation and routing
-│   └── types/              # Domain models, event contracts, and data types
+│   ├── core/               # Framework-agnostic game logic and telemetry utilities
+│   ├── theme/              # Cyberpunk color palette & styling constants
+│   ├── types/              # Domain models, event contracts, navigation stack types
+│   ├── context/            # Reactive Settings Context (nickname, audio, haptics)
+│   ├── components/         # Reusable primitives (Button, Card, Badge, Reticle, ScreenContainer)
+│   ├── screens/            # UI Screens (Home, Lobby, Game, Results, History, Settings, Manual)
+│   ├── services/           # Hardware and storage adapters (BLE, Camera, SQLite - planned)
+│   └── navigation/         # React Navigation stack container
 ├── app.json                # Expo configuration, bundle IDs, permissions, and plugins
 ├── tsconfig.json           # TypeScript strict configuration
 ├── eslint.config.js        # ESLint flat configuration (ESLint 9 + Expo + Prettier)
 ├── babel.config.js         # Babel configuration for Expo and Jest
 └── jest.config.js          # Jest configuration for unit testing
 ```
+
+---
+
+## Application UI Screens
+
+Tag Arena features 7 fully functional, responsive screens styled with a cyberpunk tactical gaming theme and supporting both portrait and landscape device orientations:
+
+1. **`HomeScreen` (`/`)**: Main hub displaying the animated laser insignia, active operator profile banner, tournament creation & join shortcuts, and quick links to history, settings, and manual.
+2. **`BluetoothLobbyScreen` (`/lobby`)**: BLE mesh staging area supporting Host and Join roles, nearby player discovery list with ping and ready indicators, ready toggling, simulated player addition, and host-initiated tournament countdown.
+3. **`GameScreen` (`/game`)**: Live combat viewfinder featuring a simulated rear optical sensor feed, heads-up display (HUD) with countdown timer, active score, multiplier, interactive targeting reticle, spawned arena targets, hit feedback, and pause/forfeit modal.
+4. **`GameResultsScreen` (`/results`)**: Post-match breakdown celebrating victory or defeat with animated podium trophies, total combat score, laser accuracy, virtual tag counts, and rematch actions.
+5. **`GameHistoryScreen` (`/history`)**: Career combat archive with lifetime win-rate telemetry, match filters (All / Victory / Defeat), and detailed modal breakdown per previous game.
+6. **`SettingsScreen` (`/settings`)**: System configuration for operator callsigns, sound effects, haptic feedback toggles, match durations (30s to 180s), and player limits.
+7. **`HowToPlayScreen` (`/manual`)**: Tactical field guide breaking down BLE connectivity, optical sensor aiming, virtual laser tag mechanics, and competitive arena tips.
 
 ---
 
