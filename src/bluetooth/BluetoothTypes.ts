@@ -79,11 +79,40 @@ export interface BleAckPayload {
   timestamp: number;
 }
 
+export const ANTI_CHEAT_RULES = {
+  MIN_FIRE_INTERVAL_MS: 200, // Maximum 5 shots/second
+  MAX_CLOCK_SKEW_MS: 5000, // 5 seconds allowable client clock drift
+} as const;
+
+export interface TournamentStartPayload {
+  sessionId: string;
+  startedAt: number;
+  durationSeconds: number;
+  participants: { playerId: string; nickname: string }[];
+}
+
+export interface TournamentCompletedPayload {
+  sessionId: string;
+  endedAt: number;
+  winnerId: string;
+  winnerNickname: string;
+  finalScores: {
+    playerId: string;
+    nickname: string;
+    score: number;
+    tagsHit: number;
+    accuracy: number;
+    rank: number;
+  }[];
+}
+
 export type BlePacketType =
   | 'REGISTRATION_REQUEST'
   | 'REGISTRATION_RESPONSE'
+  | 'TOURNAMENT_START'
   | 'GAME_EVENT'
   | 'SCORE_UPDATE'
+  | 'TOURNAMENT_COMPLETED'
   | 'HEARTBEAT'
   | 'ACK';
 

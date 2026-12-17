@@ -51,6 +51,7 @@ export class GameTimer {
 
     if (this.countdownDuration === 0) {
       this.startMatch();
+      this.callbacks.onCountdownTick?.(0);
       return;
     }
 

@@ -239,6 +239,19 @@ Tag Arena implements a peer-to-peer multiplayer communication model over Bluetoo
 4. **Data Integrity & Checksums:** All payloads are validated, serialized, and verified using **Fletcher-16 checksums** over Base64 framing to protect against packet corruption.
 5. **Reconnection & Resilience:** Handles unexpected disconnections with exponential backoff retry cycles and graceful host disconnection handling.
 
+### Authoritative Tournament Engine Integration (`TournamentController.ts`)
+
+- **Single Authoritative Game Engine on Host:** The Tournament Host runs the single authoritative instance of `GameEngine`. All match timers, state transitions (`LOBBY` -> `COUNTDOWN` -> `ACTIVE` -> `COMPLETED`), and scoring computations are resolved by the Host.
+- **Anti-Cheat Validation:**
+  - **Rate Limiting:** Enforces a minimum interval between fired shots (`MIN_FIRE_INTERVAL_MS = 200ms`, maximum 5 tags/second). Rapid-fire injection attacks are dropped.
+  - **Clock Skew Bounds:** Validates packet timestamps within `MAX_CLOCK_SKEW_MS = 5000ms`.
+  - **Participant Authorization:** Verifies `shooterId` against registered tournament roster.
+  - **Session Validation:** Ingests packets matching the active `sessionId` only.
+- **Message Ordering & Sequence Protection:** Rejects duplicate or out-of-order sequence numbers (`sequenceNumber <= lastSequenceNumber`).
+- **Duplicate Event Protection:** Rejects previously processed event IDs without double-counting scores.
+- **Score Broadcasting:** On every validated tag or tick, the Host broadcasts `SCORE_UPDATE` notifications containing real-time scores and ranks to all connected client viewports.
+- **Independent Local Persistence:** When the tournament concludes, both Host and Client devices archive their individual match results into local SQLite (`GameHistoryRepository`).
+
 ### Native Permissions
 
 - **Android 12+ (API 31+):** `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE`.
