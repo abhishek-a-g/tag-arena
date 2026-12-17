@@ -24,8 +24,9 @@ Tag Arena combines real-time physical arena mechanics, rear camera integration, 
 ```text
 tag-arena/
 ├── assets/                 # Adaptive app icons, splash screens, and visual assets
-├── __tests__/              # Unit test suites (database, engine, components, camera)
+├── __tests__/              # Unit test suites (bluetooth, database, engine, components)
 ├── src/
+│   ├── bluetooth/          # Cross-platform BLE protocol, discovery, connection, transport
 │   ├── database/           # SQLite migrations, repository, schema types, connection manager
 │   ├── game/               # Pure standalone game engine, session, scoring, rules, timer
 │   ├── core/               # Framework-agnostic mathematical and telemetry utilities
@@ -34,7 +35,7 @@ tag-arena/
 │   ├── context/            # Reactive Settings Context (nickname, audio, haptics)
 │   ├── components/         # Reusable primitives (Button, Card, Badge, Reticle, ScreenContainer)
 │   ├── screens/            # UI Screens (Home, Lobby, Game, Results, History, Settings, Manual)
-│   ├── services/           # Hardware adapters (Camera, BLE - planned)
+│   ├── services/           # Native hardware services (Camera)
 │   └── navigation/         # React Navigation stack container
 ├── app.json                # Expo configuration, bundle IDs, permissions, and plugins
 ├── tsconfig.json           # TypeScript strict configuration
@@ -205,6 +206,44 @@ Native iOS compilation requires a macOS machine with Xcode installed.
 
 4. **iOS Permissions Configured (`app.json`):**
    - `NSCameraUsageDescription`: Configured for target detection and arena interactions.
+
+---
+
+## Bluetooth Low Energy (BLE) Architecture & Custom GATT Protocol
+
+Tag Arena implements a peer-to-peer multiplayer communication model over Bluetooth Low Energy (BLE):
+
+### Library Research & Architecture Decision
+
+- **Central / Client Role:** Managed by `react-native-ble-plx` (`~3.5.1`), providing actively maintained cross-platform BLE scanning, connection, MTU negotiation, and characteristic notifications across Android and iOS.
+- **Peripheral / GATT Server Role (Host):**
+  - iOS (`CBPeripheralManager`) and Android (`BluetoothLeAdvertiser` + `BluetoothGattServer`) support peripheral mode natively.
+  - In the React Native open-source ecosystem, `react-native-ble-plx` only implements Central APIs. Standalone community peripheral modules (e.g. `react-native-ble-peripheral`) are legacy (last updated in 2019) and unmaintained on modern React Native.
+  - Tag Arena addresses this with an isolated adapter architecture in `src/bluetooth/`: `BluetoothManager` provides a unified contract where player clients connect via standard GATT client APIs, and host GATT server operations are clearly abstracted and ready for custom native binding.
+
+### Custom GATT Specifications
+
+- **Service UUID:** `7A617265-6E61-424C-452D-536572766963`
+- **Characteristics:**
+  - `7A617265-6E61-424C-452D-436861723031` (Read): Session identifier & match parameters
+  - `7A617265-6E61-424C-452D-436861723032` (Write): Player registration (nickname, player ID, version)
+  - `7A617265-6E61-424C-452D-436861723033` (Write): Real-time combat tag events (`TAG_SCORED`, `TAG_MISSED`)
+  - `7A617265-6E61-424C-452D-436861723034` (Notify): Validated score and leaderboard updates broadcast to all players
+  - `7A617265-6E61-424C-452D-436861723035` (Read/Notify): Connection status & heartbeat
+
+### Communication Flow & Security
+
+1. **Lobby Host:** Advertises the Tag Arena Service UUID.
+2. **Joining Players:** Discover the host via `DeviceDiscovery.ts`, connect with timeout controls, negotiate high MTU (`requestMTU(512)`), and transmit registration packets.
+3. **Tournament Limit:** Strictly capped at **4 simultaneous players** per tournament to ensure low latency and rock-solid BLE packet throughput.
+4. **Data Integrity & Checksums:** All payloads are validated, serialized, and verified using **Fletcher-16 checksums** over Base64 framing to protect against packet corruption.
+5. **Reconnection & Resilience:** Handles unexpected disconnections with exponential backoff retry cycles and graceful host disconnection handling.
+
+### Native Permissions
+
+- **Android 12+ (API 31+):** `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE`.
+- **Android <12 (API <= 30):** `ACCESS_FINE_LOCATION`, `BLUETOOTH`, `BLUETOOTH_ADMIN`.
+- **iOS:** `NSBluetoothAlwaysUsageDescription`, `NSBluetoothPeripheralUsageDescription`.
 
 ---
 
