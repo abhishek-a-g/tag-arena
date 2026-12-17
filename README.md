@@ -24,8 +24,9 @@ Tag Arena combines real-time physical arena mechanics, rear camera integration, 
 ```text
 tag-arena/
 ├── assets/                 # Adaptive app icons, splash screens, and visual assets
-├── __tests__/              # Unit test suites (engine, components, settings, camera)
+├── __tests__/              # Unit test suites (database, engine, components, camera)
 ├── src/
+│   ├── database/           # SQLite migrations, repository, schema types, connection manager
 │   ├── game/               # Pure standalone game engine, session, scoring, rules, timer
 │   ├── core/               # Framework-agnostic mathematical and telemetry utilities
 │   ├── theme/              # Cyberpunk color palette & styling constants
@@ -33,7 +34,7 @@ tag-arena/
 │   ├── context/            # Reactive Settings Context (nickname, audio, haptics)
 │   ├── components/         # Reusable primitives (Button, Card, Badge, Reticle, ScreenContainer)
 │   ├── screens/            # UI Screens (Home, Lobby, Game, Results, History, Settings, Manual)
-│   ├── services/           # Hardware adapters (Camera, BLE - planned, SQLite - planned)
+│   ├── services/           # Hardware adapters (Camera, BLE - planned)
 │   └── navigation/         # React Navigation stack container
 ├── app.json                # Expo configuration, bundle IDs, permissions, and plugins
 ├── tsconfig.json           # TypeScript strict configuration
@@ -68,6 +69,34 @@ Tag Arena features a completely pure, framework-agnostic game engine decoupled f
 - **`GameTimer.ts`**: Deterministic countdown and match duration timer supporting manual simulated time stepping for unit tests and real-time interval scheduling.
 - **`GameSession.ts`**: Finite state machine managing tournament progression (`LOBBY` -> `COUNTDOWN` -> `ACTIVE` -> `PAUSED` -> `COMPLETED`/`ABORTED`), player rosters, host privileges, and participant readiness verification.
 - **`GameEngine.ts`**: Top-level coordinator providing start, pause, resume, and terminate controls, subscriber event notifications, and **strict duplicate event protection** to ensure idempotency over retransmitted network events.
+
+---
+
+## SQLite Persistence Architecture (`src/database/`)
+
+Tag Arena leverages Expo SQLite (`expo-sqlite`) for local, offline match telemetry and career history storage:
+
+### Database & Migration System
+
+- **`Database.ts`**: Connection manager singleton configuring Write-Ahead Logging (`WAL`), foreign keys (`PRAGMA foreign_keys = ON`), and automated sequential migration execution.
+- **`migrations/001_initial_schema.ts`**: Generates the primary `game_history` table and four performance indexes:
+  - `idx_game_history_tournament_id`
+  - `idx_game_history_player_id`
+  - `idx_game_history_created_at` (DESC for fast chronological retrieval)
+  - `idx_game_history_result` (for filtering victories and defeats)
+- **`GameHistoryRepository.ts`**: Data access object providing:
+  - `createGameHistory()` with parameterized SQL statements
+  - `getGameHistory()` with result filtering, pagination limits, and offsets
+  - `getGameHistoryById()` for granular telemetry lookup
+  - `deleteGameHistory()` and `deleteAllGameHistory()`
+  - `getCareerStatistics()` computing total matches, win rate, high scores, and average accuracy across sessions
+
+### Screen Integrations
+
+- **App Startup (`App.tsx`)**: Asynchronously initializes SQLite and executes pending migrations before user interaction.
+- **`GameResultsScreen`**: Automatically archives completed tournament records upon match finalization with duplicate protection.
+- **`GameHistoryScreen`**: Connects directly to persisted SQLite tables, displaying real-time career analytics, dynamic filtering (`ALL`, `VICTORY`, `DEFEAT`), and record management.
+- **Privacy Assurance**: Only numerical scores, timestamps, duration, accuracy, and player callsign are stored; zero camera frames or private participant data are ever persisted.
 
 ---
 

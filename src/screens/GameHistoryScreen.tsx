@@ -1,108 +1,185 @@
-import React, { useState } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, Modal, useWindowDimensions } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import {
+  StyleSheet,
+  View,
+  Text,
+  TouchableOpacity,
+  Modal,
+  ActivityIndicator,
+  useWindowDimensions,
+} from 'react-native';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
 import { COLORS } from '../theme/colors';
+import { GameHistoryRepository } from '../database/GameHistoryRepository';
 import type { GameHistoryScreenProps } from '../types/navigation';
-import type { HistoricalMatchItem } from '../types/game';
-
-const INITIAL_MOCK_HISTORY: HistoricalMatchItem[] = [
-  {
-    id: 'h-1',
-    date: '2026-12-16 19:42',
-    durationSeconds: 60,
-    score: 950,
-    outcome: 'VICTORY',
-    tagsHit: 8,
-    accuracy: 88,
-    opponentCount: 3,
-    arenaName: 'Sector 7 Courtyard',
-  },
-  {
-    id: 'h-2',
-    date: '2026-12-16 18:15',
-    durationSeconds: 120,
-    score: 400,
-    outcome: 'DEFEAT',
-    tagsHit: 4,
-    accuracy: 52,
-    opponentCount: 5,
-    arenaName: 'Hangar Bay B',
-  },
-  {
-    id: 'h-3',
-    date: '2026-12-15 21:04',
-    durationSeconds: 60,
-    score: 1100,
-    outcome: 'VICTORY',
-    tagsHit: 10,
-    accuracy: 91,
-    opponentCount: 2,
-    arenaName: 'Cyber Lab Corridor',
-  },
-  {
-    id: 'h-4',
-    date: '2026-12-14 15:30',
-    durationSeconds: 180,
-    score: 650,
-    outcome: 'VICTORY',
-    tagsHit: 6,
-    accuracy: 75,
-    opponentCount: 7,
-    arenaName: 'Rooftop Helipad',
-  },
-];
+import type { GameHistoryRecord, CareerStatistics, MatchResult } from '../database/types';
 
 export function GameHistoryScreen({ navigation }: GameHistoryScreenProps): React.JSX.Element {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
 
-  const [history, setHistory] = useState<HistoricalMatchItem[]>(INITIAL_MOCK_HISTORY);
-  const [filter, setFilter] = useState<'ALL' | 'VICTORY' | 'DEFEAT'>('ALL');
-  const [selectedMatch, setSelectedMatch] = useState<HistoricalMatchItem | null>(null);
-
-  const filteredHistory = history.filter(item => {
-    if (filter === 'ALL') return true;
-    return item.outcome === filter;
+  const [records, setRecords] = useState<GameHistoryRecord[]>([]);
+  const [stats, setStats] = useState<CareerStatistics>({
+    totalMatches: 0,
+    victories: 0,
+    defeats: 0,
+    draws: 0,
+    winRate: 0,
+    highScore: 0,
+    totalTags: 0,
+    averageAccuracy: 0,
   });
 
-  const totalWins = history.filter(h => h.outcome === 'VICTORY').length;
-  const winRate = history.length > 0 ? Math.round((totalWins / history.length) * 100) : 0;
+  const [filter, setFilter] = useState<'ALL' | 'VICTORY' | 'DEFEAT'>('ALL');
+  const [selectedMatch, setSelectedMatch] = useState<GameHistoryRecord | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
 
-  const handleClearHistory = (): void => {
-    setHistory([]);
+  const repo = React.useMemo(() => new GameHistoryRepository(), []);
+
+  useEffect(() => {
+    let isMounted = true;
+    const filterResult = filter === 'ALL' ? undefined : (filter as MatchResult);
+
+    Promise.all([repo.getGameHistory({ result: filterResult }), repo.getCareerStatistics()])
+      .then(([fetchedRecords, fetchedStats]) => {
+        if (isMounted) {
+          setRecords(fetchedRecords);
+          setStats(fetchedStats);
+          setIsLoading(false);
+        }
+      })
+      .catch(err => {
+        if (isMounted) {
+          setErrorMessage(err instanceof Error ? err.message : 'Failed to load SQLite records');
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [repo, filter, refreshTrigger]);
+
+  const handleClearHistory = async (): Promise<void> => {
+    try {
+      setIsLoading(true);
+      await repo.deleteAllGameHistory();
+      setRefreshTrigger(prev => prev + 1);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to clear history');
+      setIsLoading(false);
+    }
   };
 
-  const handleResetHistory = (): void => {
-    setHistory(INITIAL_MOCK_HISTORY);
+  const handleDeleteRecord = async (id: string): Promise<void> => {
+    try {
+      setIsLoading(true);
+      await repo.deleteGameHistory(id);
+      setSelectedMatch(null);
+      setRefreshTrigger(prev => prev + 1);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to delete record');
+      setIsLoading(false);
+    }
+  };
+
+  const handleSeedSampleData = async (): Promise<void> => {
+    try {
+      setIsLoading(true);
+      const now = Date.now();
+      const samples = [
+        {
+          id: `match-sample-1`,
+          tournamentId: 'arena-tourney-1',
+          playerId: 'player-local',
+          playerNickname: 'LaserStriker',
+          startedAt: now - 3600000,
+          endedAt: now - 3540000,
+          duration: 60,
+          score: 950,
+          successfulTags: 8,
+          attemptedTags: 9,
+          accuracy: 89,
+          result: 'VICTORY' as const,
+        },
+        {
+          id: `match-sample-2`,
+          tournamentId: 'arena-tourney-2',
+          playerId: 'player-local',
+          playerNickname: 'LaserStriker',
+          startedAt: now - 86400000,
+          endedAt: now - 86280000,
+          duration: 120,
+          score: 400,
+          successfulTags: 4,
+          attemptedTags: 8,
+          accuracy: 50,
+          result: 'DEFEAT' as const,
+        },
+        {
+          id: `match-sample-3`,
+          tournamentId: 'arena-tourney-3',
+          playerId: 'player-local',
+          playerNickname: 'LaserStriker',
+          startedAt: now - 172800000,
+          endedAt: now - 172740000,
+          duration: 60,
+          score: 1100,
+          successfulTags: 10,
+          attemptedTags: 11,
+          accuracy: 91,
+          result: 'VICTORY' as const,
+        },
+      ];
+
+      for (const sample of samples) {
+        await repo.createGameHistory(sample);
+      }
+      setRefreshTrigger(prev => prev + 1);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to seed sample data');
+      setIsLoading(false);
+    }
+  };
+
+  const formatDate = (epochMs: number): string => {
+    const d = new Date(epochMs);
+    return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   };
 
   return (
     <ScreenContainer
       title="MATCH HISTORY"
-      subtitle="TACTICAL COMBAT ARCHIVE"
+      subtitle="SQLITE PERSISTENT ARCHIVE"
       onBack={() => navigation.navigate('Home')}
       scrollable={true}
     >
       <View style={[styles.layout, isLandscape && styles.layoutLandscape]}>
-        {/* Left Column (or Top): Summary Card & Filters */}
+        {/* Left Column (or Top): Career Statistics & Filters */}
         <View style={[styles.sidebar, isLandscape && styles.sidebarLandscape]}>
           <Card style={styles.summaryCard} highlighted={true}>
-            <Text style={styles.summaryTitle}>CAREER TOTALS</Text>
+            <Text style={styles.summaryTitle}>CAREER STATISTICS (SQLITE)</Text>
             <View style={styles.summaryStatsRow}>
               <View style={styles.summaryStatItem}>
                 <Text style={styles.statLabel}>MATCHES</Text>
-                <Text style={styles.statValue}>{history.length}</Text>
+                <Text style={styles.statValue}>{stats.totalMatches}</Text>
               </View>
               <View style={styles.summaryStatItem}>
                 <Text style={styles.statLabel}>VICTORIES</Text>
-                <Text style={[styles.statValue, styles.victoryText]}>{totalWins}</Text>
+                <Text style={[styles.statValue, styles.victoryText]}>{stats.victories}</Text>
               </View>
               <View style={styles.summaryStatItem}>
                 <Text style={styles.statLabel}>WIN RATE</Text>
-                <Text style={styles.statValue}>{winRate}%</Text>
+                <Text style={styles.statValue}>{stats.winRate}%</Text>
+              </View>
+              <View style={styles.summaryStatItem}>
+                <Text style={styles.statLabel}>HIGH SCORE</Text>
+                <Text style={[styles.statValue, styles.accentText]}>{stats.highScore}</Text>
               </View>
             </View>
           </Card>
@@ -123,39 +200,53 @@ export function GameHistoryScreen({ navigation }: GameHistoryScreenProps): React
             ))}
           </View>
 
-          {history.length > 0 ? (
-            <Button
-              title="CLEAR LOGS"
-              variant="ghost"
-              size="sm"
-              onPress={handleClearHistory}
-              style={styles.clearButton}
-            />
-          ) : (
-            <Button
-              title="RELOAD SAMPLE DATA"
-              variant="outline"
-              size="sm"
-              onPress={handleResetHistory}
-              style={styles.clearButton}
-            />
+          {/* Persistence Actions */}
+          <View style={styles.persistenceActions}>
+            {records.length > 0 ? (
+              <Button
+                title="CLEAR SQLITE HISTORY"
+                variant="danger"
+                size="sm"
+                onPress={handleClearHistory}
+                style={styles.actionBtn}
+              />
+            ) : (
+              <Button
+                title="SEED SAMPLE RECORDS"
+                variant="outline"
+                size="sm"
+                onPress={handleSeedSampleData}
+                style={styles.actionBtn}
+              />
+            )}
+          </View>
+
+          {errorMessage && (
+            <Card style={styles.errorCard} variant="danger">
+              <Text style={styles.errorText}>{errorMessage}</Text>
+            </Card>
           )}
         </View>
 
         {/* Right Column: Match List */}
         <View style={[styles.matchList, isLandscape && styles.matchListLandscape]}>
-          {filteredHistory.length === 0 ? (
+          {isLoading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color={COLORS.primary} />
+              <Text style={styles.loadingText}>READING SQLITE DATABASE...</Text>
+            </View>
+          ) : records.length === 0 ? (
             <Card style={styles.emptyCard}>
               <Text style={styles.emptyIcon}>📂</Text>
-              <Text style={styles.emptyText}>NO COMBAT RECORDS FOUND</Text>
+              <Text style={styles.emptyText}>NO SQLITE RECORDS FOUND</Text>
               <Text style={styles.emptySub}>
-                {history.length === 0
-                  ? 'Complete matches in the arena to record your statistics.'
-                  : 'No matches match the selected filter.'}
+                {stats.totalMatches === 0
+                  ? 'Complete matches in the arena to permanently record your match history.'
+                  : 'No matches match the selected filter criteria.'}
               </Text>
             </Card>
           ) : (
-            filteredHistory.map(match => (
+            records.map(match => (
               <TouchableOpacity
                 key={match.id}
                 onPress={() => setSelectedMatch(match)}
@@ -163,17 +254,17 @@ export function GameHistoryScreen({ navigation }: GameHistoryScreenProps): React
               >
                 <Card
                   style={styles.matchCard}
-                  variant={match.outcome === 'VICTORY' ? 'default' : 'danger'}
-                  highlighted={match.outcome === 'VICTORY'}
+                  variant={match.result === 'VICTORY' ? 'default' : 'danger'}
+                  highlighted={match.result === 'VICTORY'}
                 >
                   <View style={styles.matchCardHeader}>
                     <View style={styles.matchLocation}>
-                      <Text style={styles.arenaName}>{match.arenaName}</Text>
-                      <Text style={styles.matchDate}>{match.date}</Text>
+                      <Text style={styles.arenaName}>{match.playerNickname}</Text>
+                      <Text style={styles.matchDate}>{formatDate(match.createdAt)}</Text>
                     </View>
                     <Badge
-                      label={match.outcome}
-                      variant={match.outcome === 'VICTORY' ? 'success' : 'danger'}
+                      label={match.result}
+                      variant={match.result === 'VICTORY' ? 'success' : 'danger'}
                       size="sm"
                     />
                   </View>
@@ -185,7 +276,9 @@ export function GameHistoryScreen({ navigation }: GameHistoryScreenProps): React
                     </View>
                     <View style={styles.statColumn}>
                       <Text style={styles.subStatLabel}>TAGS</Text>
-                      <Text style={styles.subStatValue}>{match.tagsHit}</Text>
+                      <Text style={styles.subStatValue}>
+                        {match.successfulTags} / {match.attemptedTags}
+                      </Text>
                     </View>
                     <View style={styles.statColumn}>
                       <Text style={styles.subStatLabel}>ACCURACY</Text>
@@ -193,11 +286,11 @@ export function GameHistoryScreen({ navigation }: GameHistoryScreenProps): React
                     </View>
                     <View style={styles.statColumn}>
                       <Text style={styles.subStatLabel}>DURATION</Text>
-                      <Text style={styles.subStatValue}>{match.durationSeconds}s</Text>
+                      <Text style={styles.subStatValue}>{match.duration}s</Text>
                     </View>
                   </View>
 
-                  <Text style={styles.detailsPrompt}>TAP TO VIEW TELEMETRY ›</Text>
+                  <Text style={styles.detailsPrompt}>VIEW SQLITE TELEMETRY ›</Text>
                 </Card>
               </TouchableOpacity>
             ))
@@ -211,42 +304,60 @@ export function GameHistoryScreen({ navigation }: GameHistoryScreenProps): React
           {selectedMatch && (
             <Card style={styles.modalCard} highlighted={true}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>{selectedMatch.arenaName}</Text>
+                <Text style={styles.modalTitle}>MATCH DETAILS</Text>
                 <Badge
-                  label={selectedMatch.outcome}
-                  variant={selectedMatch.outcome === 'VICTORY' ? 'success' : 'danger'}
+                  label={selectedMatch.result}
+                  variant={selectedMatch.result === 'VICTORY' ? 'success' : 'danger'}
                   size="sm"
                 />
               </View>
-              <Text style={styles.modalTimestamp}>{selectedMatch.date}</Text>
+              <Text style={styles.modalTimestamp}>{formatDate(selectedMatch.createdAt)}</Text>
 
               <View style={styles.modalGrid}>
+                <View style={styles.modalGridItem}>
+                  <Text style={styles.statLabel}>OPERATOR</Text>
+                  <Text style={styles.modalStatValue}>{selectedMatch.playerNickname}</Text>
+                </View>
                 <View style={styles.modalGridItem}>
                   <Text style={styles.statLabel}>FINAL SCORE</Text>
                   <Text style={styles.modalStatValue}>{selectedMatch.score}</Text>
                 </View>
                 <View style={styles.modalGridItem}>
                   <Text style={styles.statLabel}>TAGS HIT</Text>
-                  <Text style={styles.modalStatValue}>{selectedMatch.tagsHit}</Text>
+                  <Text style={styles.modalStatValue}>
+                    {selectedMatch.successfulTags} / {selectedMatch.attemptedTags}
+                  </Text>
                 </View>
                 <View style={styles.modalGridItem}>
                   <Text style={styles.statLabel}>ACCURACY</Text>
                   <Text style={styles.modalStatValue}>{selectedMatch.accuracy}%</Text>
                 </View>
                 <View style={styles.modalGridItem}>
-                  <Text style={styles.statLabel}>OPPONENTS</Text>
-                  <Text style={styles.modalStatValue}>{selectedMatch.opponentCount}</Text>
+                  <Text style={styles.statLabel}>DURATION</Text>
+                  <Text style={styles.modalStatValue}>{selectedMatch.duration}s</Text>
+                </View>
+                <View style={styles.modalGridItem}>
+                  <Text style={styles.statLabel}>RECORD ID</Text>
+                  <Text style={styles.recordIdText}>{selectedMatch.id.slice(0, 12)}...</Text>
                 </View>
               </View>
 
-              <Button
-                title="CLOSE DETAILS"
-                variant="primary"
-                size="md"
-                fullWidth={true}
-                onPress={() => setSelectedMatch(null)}
-                style={styles.modalCloseButton}
-              />
+              <View style={styles.modalActions}>
+                <Button
+                  title="DELETE RECORD"
+                  variant="danger"
+                  size="sm"
+                  onPress={() => handleDeleteRecord(selectedMatch.id)}
+                  style={styles.deleteRecordBtn}
+                />
+                <Button
+                  title="CLOSE"
+                  variant="primary"
+                  size="sm"
+                  onPress={() => setSelectedMatch(null)}
+                  style={styles.closeModalBtn}
+                />
+              </View>
             </Card>
           )}
         </View>
@@ -275,7 +386,7 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   summaryTitle: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
     color: COLORS.textMuted,
     letterSpacing: 1.2,
@@ -289,19 +400,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   statLabel: {
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: '800',
     color: COLORS.textMuted,
     letterSpacing: 0.8,
   },
   statValue: {
-    fontSize: 22,
+    fontSize: 18,
     fontWeight: '900',
     color: COLORS.textPrimary,
     marginTop: 4,
   },
   victoryText: {
     color: COLORS.primary,
+  },
+  accentText: {
+    color: COLORS.accent,
   },
   filterRow: {
     flexDirection: 'row',
@@ -330,16 +444,37 @@ const styles = StyleSheet.create({
   filterTextActive: {
     color: COLORS.primary,
   },
-  clearButton: {
-    marginTop: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+  persistenceActions: {
+    marginTop: 10,
+  },
+  actionBtn: {
+    marginBottom: 6,
+  },
+  errorCard: {
+    marginTop: 8,
+    padding: 10,
+  },
+  errorText: {
+    fontSize: 11,
+    color: COLORS.danger,
+    textAlign: 'center',
   },
   matchList: {
     flex: 1,
   },
   matchListLandscape: {
     flex: 1.3,
+  },
+  loadingContainer: {
+    padding: 32,
+    alignItems: 'center',
+  },
+  loadingText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    letterSpacing: 1.2,
+    marginTop: 12,
   },
   emptyCard: {
     padding: 32,
@@ -404,7 +539,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   subStatValue: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
     color: COLORS.textPrimary,
     marginTop: 2,
@@ -453,18 +588,31 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceHighlight,
     padding: 16,
     borderRadius: 8,
-    marginBottom: 20,
+    marginBottom: 16,
   },
   modalGridItem: {
     width: '45%',
   },
   modalStatValue: {
-    fontSize: 18,
-    fontWeight: '900',
+    fontSize: 16,
+    fontWeight: '800',
     color: COLORS.primary,
     marginTop: 2,
   },
-  modalCloseButton: {
-    marginTop: 4,
+  recordIdText: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  deleteRecordBtn: {
+    flex: 1,
+  },
+  closeModalBtn: {
+    flex: 1,
   },
 });

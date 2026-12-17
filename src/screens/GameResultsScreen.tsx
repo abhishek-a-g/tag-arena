@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View, Text, useWindowDimensions } from 'react-native';
 import { ScreenContainer } from '../components/ScreenContainer';
 import { Button } from '../components/Button';
@@ -6,7 +6,24 @@ import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
 import { COLORS } from '../theme/colors';
 import { formatDuration } from '../core/utils';
+import { useSettings } from '../context/SettingsContext';
+import { GameHistoryRepository } from '../database/GameHistoryRepository';
 import type { GameResultsScreenProps } from '../types/navigation';
+import type { GameResultData } from '../types/game';
+
+const DEFAULT_RESULTS: GameResultData = {
+  matchId: 'match-default',
+  date: new Date().toISOString(),
+  durationSeconds: 60,
+  score: 850,
+  tagsHit: 7,
+  tagsMissed: 2,
+  accuracy: 78,
+  outcome: 'VICTORY' as const,
+  winnerName: 'LaserStriker',
+  playerRank: 1,
+  totalPlayers: 4,
+};
 
 export function GameResultsScreen({
   navigation,
@@ -14,22 +31,55 @@ export function GameResultsScreen({
 }: GameResultsScreenProps): React.JSX.Element {
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
+  const { settings } = useSettings();
 
-  const results = route.params?.results || {
-    matchId: 'match-default',
-    date: new Date().toISOString(),
-    durationSeconds: 60,
-    score: 850,
-    tagsHit: 7,
-    tagsMissed: 2,
-    accuracy: 78,
-    outcome: 'VICTORY' as const,
-    winnerName: 'LaserStriker',
-    playerRank: 1,
-    totalPlayers: 4,
-  };
+  const [isSaved, setIsSaved] = useState<boolean>(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const results = React.useMemo(
+    () => route.params?.results || DEFAULT_RESULTS,
+    [route.params?.results]
+  );
 
   const isVictory = results.outcome === 'VICTORY';
+
+  useEffect(() => {
+    let isMounted = true;
+    const saveMatchRecord = async (): Promise<void> => {
+      try {
+        const repo = new GameHistoryRepository();
+        const existing = await repo.getGameHistoryById(results.matchId);
+        if (!existing) {
+          await repo.createGameHistory({
+            id: results.matchId,
+            tournamentId: results.matchId,
+            playerId: 'player-local',
+            playerNickname: settings.playerNickname || 'LaserStriker',
+            startedAt: Date.now() - results.durationSeconds * 1000,
+            endedAt: Date.now(),
+            duration: results.durationSeconds,
+            score: results.score,
+            successfulTags: results.tagsHit,
+            attemptedTags: results.tagsHit + results.tagsMissed,
+            accuracy: results.accuracy,
+            result: results.outcome,
+          });
+        }
+        if (isMounted) {
+          setIsSaved(true);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setSaveError(err instanceof Error ? err.message : 'Storage warning');
+        }
+      }
+    };
+
+    void saveMatchRecord();
+    return () => {
+      isMounted = false;
+    };
+  }, [results, settings.playerNickname]);
 
   return (
     <ScreenContainer scrollable={true}>
@@ -70,6 +120,12 @@ export function GameResultsScreen({
                   size="sm"
                 />
               </View>
+            </View>
+
+            {/* Persistence Status Badge */}
+            <View style={styles.archiveBadgeContainer}>
+              {isSaved && <Badge label="ARCHIVED TO SQLITE" variant="success" size="sm" />}
+              {saveError && <Badge label="OFFLINE LOG" variant="neutral" size="sm" />}
             </View>
           </Card>
         </View>
@@ -225,6 +281,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: COLORS.textPrimary,
+  },
+  archiveBadgeContainer: {
+    marginTop: 14,
   },
   metricsContainer: {
     flex: 1,

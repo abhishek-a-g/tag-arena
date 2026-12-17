@@ -35,7 +35,8 @@
         {
           "cameraPermission": "Tag Arena uses the rear camera to display the live arena environment and align targeting reticles."
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "web": {
       "favicon": "./assets/favicon.png"
