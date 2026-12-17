@@ -12,6 +12,7 @@ import { useSettings } from '../context/SettingsContext';
 import { useArenaCamera } from '../services/camera/useArenaCamera';
 import { formatTimer, determineOutcome } from '../core/utils';
 import { feedback } from '../services/feedback/FeedbackService';
+import { BluetoothManager } from '../bluetooth/BluetoothManager';
 import type { GameScreenProps } from '../types/navigation';
 import type { TargetItem, GameResultData } from '../types/game';
 
@@ -84,7 +85,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
     feedback.onMatchCompleted(outcome === 'VICTORY');
 
     const results: GameResultData = {
-      matchId: `match-${Date.now()}`,
+      matchId: route.params?.matchId || `match-${Date.now()}`,
       date: new Date().toISOString(),
       durationSeconds: totalDuration - timeLeft,
       score,
@@ -92,7 +93,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
       tagsMissed: Math.max(0, shotsFired - tagsHit),
       accuracy,
       outcome,
-      winnerName: outcome === 'VICTORY' ? settings.playerNickname : 'ApexViper',
+      winnerName: outcome === 'VICTORY' ? settings.playerNickname : 'Competitor',
       playerRank: outcome === 'VICTORY' ? 1 : 2,
       totalPlayers: route.params?.maxPlayers || settings.maxPlayers || 4,
     };
@@ -106,6 +107,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
     timeLeft,
     settings.playerNickname,
     route.params?.maxPlayers,
+    route.params?.matchId,
     settings.maxPlayers,
     navigation,
   ]);
@@ -158,6 +160,23 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
     setIsLocked(true);
     setHitFeedback(`+${target.points} TAG!`);
     feedback.onTagHit(target.type === 'bonus');
+
+    // Transmit combat event over BLE if in connected tournament
+    const ble = BluetoothManager.getInstance();
+    if (ble.getConnection().getState() === 'CONNECTED') {
+      void ble
+        .sendTagEvent({
+          eventId: `tag-${Date.now()}-${shotsFired + 1}`,
+          sequenceNumber: shotsFired + 1,
+          shooterId: 'player-local',
+          targetId: target.id,
+          targetType: target.type,
+          timestamp: Date.now(),
+        })
+        .catch(() => {
+          // Handled gracefully in offline or standalone modes
+        });
+    }
 
     setTimeout(() => {
       setIsLocked(false);

@@ -1,6 +1,7 @@
 export type LobbyMode = 'host' | 'join';
 
-export type ConnectionStatus = 'DISCONNECTED' | 'SCANNING' | 'ADVERTISING' | 'CONNECTED';
+export type ConnectionStatus =
+  'DISCONNECTED' | 'SCANNING' | 'CONNECTING' | 'ADVERTISING' | 'CONNECTED';
 
 export interface LobbyPlayer {
   id: string;

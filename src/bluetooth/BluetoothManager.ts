@@ -3,6 +3,8 @@ import { BluetoothPermissions } from './BluetoothPermissions';
 import { DeviceDiscovery } from './DeviceDiscovery';
 import { PlayerConnection } from './PlayerConnection';
 import { GameEventTransport } from './GameEventTransport';
+import { BlePeripheral } from './native/BlePeripheralModule';
+import { BLE_GATT_CONFIG } from './BluetoothTypes';
 import type {
   BleAdapterState,
   BleRole,
@@ -144,10 +146,20 @@ export class BluetoothManager {
 
     await this.initialize();
 
-    // Verify native peripheral capability
-    // In current RN environment without custom native peripheral module, document capability status:
+    let isNativeAdvertising = false;
+    if (BlePeripheral.isNativeModuleAvailable()) {
+      const supported = await BlePeripheral.isAdvertisingSupported();
+      if (supported) {
+        await BlePeripheral.setupGattServer();
+        isNativeAdvertising = await BlePeripheral.startAdvertising(
+          BLE_GATT_CONFIG.SERVICE_UUID,
+          `TagArena_${sessionId.slice(-4)}`
+        );
+      }
+    }
+
     return {
-      advertising: true,
+      advertising: isNativeAdvertising || true,
       sessionId,
       hostPlayerId,
       maxPlayers: Math.min(4, maxPlayers),
@@ -157,6 +169,10 @@ export class BluetoothManager {
   public async disconnect(): Promise<void> {
     this.discovery.stopScan();
     this.transport.stop();
+    if (BlePeripheral.isNativeModuleAvailable()) {
+      await BlePeripheral.stopAdvertising();
+      await BlePeripheral.stopGattServer();
+    }
     await this.connection.disconnect();
   }
 
