@@ -1,0 +1,78 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Expo & Metro
+.expo/
+dist/
+build/
+web-build/
+expo-env.d.ts
+.metro-health-check*
+
+# Environment & Secrets (.env files)
+.env
+.env.*
+!.env.example
+
+# Signing keys & credentials
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+*.cer
+*.crt
+*.der
+credentials.json
+google-services.json
+GoogleService-Info.plist
+
+# Local SQLite databases & persistence
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Android / iOS generated native build artifacts
+/android/
+/ios/
+.gradle/
+*.apk
+*.aab
+*.ipa
+DerivedData/
+*.app
+*.dSYM
+
+# TypeScript & Test artifacts
+*.tsbuildinfo
+coverage/
+.nyc_output/
+
+# Temporary, cache, and system files
+*.tmp
+*.temp
+*~
+*.swp
+*.swo
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+Thumbs.db
+ehthumbs.db
+
+# IDE and Editor workspace files
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.kotlin/
+*.orig.*
