@@ -165,6 +165,34 @@ Native iOS compilation requires a macOS machine with Xcode installed.
 
 ---
 
+## Rear Camera Architecture & Permissions
+
+Tag Arena uses the device's rear optical sensor strictly as a live, real-time augmented reality viewfinder to display the physical environment and align the targeting reticle.
+
+### Privacy & Sensor Guarantee
+
+- **No Capture / No Persistence:** Tag Arena does **not** take photos, record video, upload media, or persist camera footage to disk or network.
+- **Pass-through Viewfinder Only:** The camera is utilized strictly as a visual pass-through layer (`facing="back"`).
+
+### Configured Permissions
+
+- **iOS (`app.json`):**
+  - `NSCameraUsageDescription`: _"Tag Arena uses the rear camera to display the live arena environment and align targeting reticles."_
+- **Android (`app.json`):**
+  - `android.permission.CAMERA` declared in permissions manifest.
+- **Expo Plugin (`app.json`):**
+  - `expo-camera` plugin configured for automated prebuild manifest and entitlement injection.
+
+### Permission States & Fallback Handling
+
+1. **Runtime Permission Request:** Requested automatically upon launching `GameScreen`.
+2. **Permission Denied:** Presents a tactical fallback screen explaining why optical sensor access is needed with a direct "Grant Camera Permission" CTA.
+3. **Permission Permanently Denied:** Detects non-recoverable blocked status and renders an "Open Device Settings" button linking directly to native app settings via `Linking.openSettings()`.
+4. **Simulator / Hardware Unavailable Mode:** If running in an emulator, simulator, or if camera sensor initialization fails, players can engage "Continue in Simulator Mode" which transitions seamlessly to an horizon grid simulation without crashing.
+5. **Orientation Preservation:** The camera viewport maintains hardware synchronization across dynamic portrait and landscape orientation transitions without unmounting or restarting match state.
+
+---
+
 ## Environment Limitations & Considerations
 
 1. **Windows Host OS Limitations:**

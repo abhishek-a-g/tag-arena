@@ -15,7 +15,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.tagarena.game",
       "infoPlist": {
-        "NSCameraUsageDescription": "Tag Arena uses the rear camera for target detection and game arena interactions."
+        "NSCameraUsageDescription": "Tag Arena uses the rear camera to display the live arena environment and align targeting reticles."
       }
     },
     "android": {
@@ -29,6 +29,14 @@
       "permissions": ["android.permission.CAMERA"],
       "predictiveBackGestureEnabled": false
     },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Tag Arena uses the rear camera to display the live arena environment and align targeting reticles."
+        }
+      ]
+    ],
     "web": {
       "favicon": "./assets/favicon.png"
     }

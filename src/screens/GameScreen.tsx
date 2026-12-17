@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, Modal, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CameraView } from 'expo-camera';
 import { Reticle } from '../components/Reticle';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
+import { CameraFallbackView } from '../components/CameraFallbackView';
 import { COLORS } from '../theme/colors';
 import { useSettings } from '../context/SettingsContext';
+import { useArenaCamera } from '../services/camera/useArenaCamera';
 import { formatTimer, determineOutcome } from '../core/utils';
 import type { GameScreenProps } from '../types/navigation';
 import type { TargetItem, GameResultData } from '../types/game';
@@ -15,6 +18,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
   const { settings } = useSettings();
+  const camera = useArenaCamera();
 
   const totalDuration = route.params?.matchDuration || settings.gameDurationSeconds || 60;
 
@@ -28,7 +32,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
   const [hitFeedback, setHitFeedback] = useState<string | null>(null);
   const [isLocked, setIsLocked] = useState<boolean>(false);
 
-  // Simulated target
+  // Simulated target (operates independently of optical human detection)
   const [activeTarget, setActiveTarget] = useState<TargetItem>({
     id: 't-1',
     xPercent: 45,
@@ -39,9 +43,20 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Countdown effect
+  // Auto-request camera permission on screen mount if undetermined
   useEffect(() => {
-    if (countdown > 0) {
+    if (camera.permissionState === 'undetermined') {
+      void camera.requestPermission();
+    }
+  }, [camera]);
+
+  // Pre-match countdown effect
+  useEffect(() => {
+    // Only count down once camera is ready or running in simulator fallback
+    const isReadyForCombat =
+      camera.isSimulatorFallback || (camera.permissionState === 'granted' && camera.isReady);
+
+    if (isReadyForCombat && countdown > 0) {
       const timer = setTimeout(() => {
         setCountdown(prev => prev - 1);
       }, 1000);
@@ -50,7 +65,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
       };
     }
     return undefined;
-  }, [countdown]);
+  }, [countdown, camera.isSimulatorFallback, camera.permissionState, camera.isReady]);
 
   // Match end handler
   const handleEndGame = useCallback((): void => {
@@ -150,20 +165,69 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
     }, 300);
   };
 
+  // If permission is not granted and not in simulator mode, or if a mount error occurred, show fallback
+  const isCameraBlocked =
+    (camera.permissionState !== 'granted' && !camera.isSimulatorFallback) ||
+    (camera.hasError && !camera.isSimulatorFallback);
+
+  if (isCameraBlocked) {
+    return (
+      <CameraFallbackView
+        permissionState={camera.permissionState}
+        hasError={camera.hasError}
+        errorMessage={camera.errorMessage}
+        onRequestPermission={() => {
+          void camera.requestPermission();
+        }}
+        onOpenSettings={() => {
+          void camera.openSystemSettings();
+        }}
+        onEnableSimulator={camera.enableSimulatorFallback}
+        onBack={() => navigation.navigate('BluetoothLobby')}
+      />
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
-      {/* Viewport / Rear Camera Feed Placeholder */}
-      <TouchableOpacity style={styles.cameraViewport} activeOpacity={1} onPress={handleShootBlank}>
-        {/* Arena Grid & Horizon Overlay */}
-        <View style={styles.gridOverlay}>
-          <View style={styles.gridLineHorizontal} />
-          <View style={styles.gridLineVertical} />
-        </View>
+      {/* Viewport Layer: Live Rear Camera Preview OR Simulator Horizon Grid */}
+      <View style={styles.viewportLayer}>
+        {!camera.isSimulatorFallback ? (
+          <CameraView
+            style={styles.cameraView}
+            facing="back"
+            onCameraReady={camera.onCameraReady}
+            onMountError={camera.onCameraMountError}
+          />
+        ) : (
+          <View style={styles.simulatorBackground}>
+            <View style={styles.gridOverlay}>
+              <View style={styles.gridLineHorizontal} />
+              <View style={styles.gridLineVertical} />
+            </View>
+          </View>
+        )}
 
-        {/* Camera Sensor Simulator Badge */}
+        {/* Transparent touch catcher for blank shot accuracy calculation */}
+        <TouchableOpacity
+          style={styles.touchCatcher}
+          activeOpacity={1}
+          onPress={handleShootBlank}
+        />
+
+        {/* Optical Sensor Active Telemetry Badge */}
         <View style={styles.cameraFeedBadge}>
-          <View style={styles.recordingDot} />
-          <Text style={styles.cameraFeedText}>REAR SENSOR · 1080p 60FPS · AR TRACKING ACTIVE</Text>
+          <View
+            style={[
+              styles.recordingDot,
+              camera.isSimulatorFallback ? styles.dotSimulator : styles.dotActive,
+            ]}
+          />
+          <Text style={styles.cameraFeedText}>
+            {!camera.isSimulatorFallback
+              ? 'LIVE SENSOR · REAR OPTICAL · 1080p 60FPS'
+              : 'VIRTUAL SIMULATION · AR VIEWPORT ACTIVE'}
+          </Text>
         </View>
 
         {/* Virtual Targeting Reticle */}
@@ -171,7 +235,7 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
           <Reticle size={isLandscape ? 150 : 190} locked={isLocked} />
         </View>
 
-        {/* Simulated Arena Target */}
+        {/* Simulated Arena Target (Virtual interaction independent of human detection) */}
         {countdown === 0 && (
           <TouchableOpacity
             style={[
@@ -209,9 +273,9 @@ export function GameScreen({ navigation, route }: GameScreenProps): React.JSX.El
             </Text>
           </View>
         )}
-      </TouchableOpacity>
+      </View>
 
-      {/* Heads-Up Display (HUD) Overlays */}
+      {/* Heads-Up Display (HUD) Overlays (Preserved across orientation shifts) */}
       <View
         style={[styles.hudOverlay, isLandscape && styles.hudOverlayLandscape]}
         pointerEvents="box-none"
@@ -330,15 +394,34 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#000000',
   },
-  cameraViewport: {
+  viewportLayer: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  },
+  cameraView: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  },
+  simulatorBackground: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     left: 0,
     right: 0,
     backgroundColor: '#070B14',
-    alignItems: 'center',
-    justifyContent: 'center',
+  },
+  touchCatcher: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
   },
   gridOverlay: {
     position: 'absolute',
@@ -368,28 +451,37 @@ const styles = StyleSheet.create({
     left: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 4,
+    backgroundColor: 'rgba(10, 14, 23, 0.85)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderColor: 'rgba(255, 255, 255, 0.15)',
   },
   recordingDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.danger,
-    marginRight: 6,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginRight: 8,
+  },
+  dotActive: {
+    backgroundColor: '#10B981', // Glowing Green Optical Sensor
+  },
+  dotSimulator: {
+    backgroundColor: COLORS.primary, // Laser Cyan
   },
   cameraFeedText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: '#E2E8F0',
-    letterSpacing: 0.5,
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#F8FAFC',
+    letterSpacing: 0.8,
   },
   reticleAnchor: {
     position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
