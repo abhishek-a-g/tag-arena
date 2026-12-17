@@ -24,15 +24,16 @@ Tag Arena combines real-time physical arena mechanics, rear camera integration, 
 ```text
 tag-arena/
 ├── assets/                 # Adaptive app icons, splash screens, and visual assets
-├── __tests__/              # Unit test suites (components, settings, math utilities)
+├── __tests__/              # Unit test suites (engine, components, settings, camera)
 ├── src/
-│   ├── core/               # Framework-agnostic game logic and telemetry utilities
+│   ├── game/               # Pure standalone game engine, session, scoring, rules, timer
+│   ├── core/               # Framework-agnostic mathematical and telemetry utilities
 │   ├── theme/              # Cyberpunk color palette & styling constants
 │   ├── types/              # Domain models, event contracts, navigation stack types
 │   ├── context/            # Reactive Settings Context (nickname, audio, haptics)
 │   ├── components/         # Reusable primitives (Button, Card, Badge, Reticle, ScreenContainer)
 │   ├── screens/            # UI Screens (Home, Lobby, Game, Results, History, Settings, Manual)
-│   ├── services/           # Hardware and storage adapters (BLE, Camera, SQLite - planned)
+│   ├── services/           # Hardware adapters (Camera, BLE - planned, SQLite - planned)
 │   └── navigation/         # React Navigation stack container
 ├── app.json                # Expo configuration, bundle IDs, permissions, and plugins
 ├── tsconfig.json           # TypeScript strict configuration
@@ -54,6 +55,19 @@ Tag Arena features 7 fully functional, responsive screens styled with a cyberpun
 5. **`GameHistoryScreen` (`/history`)**: Career combat archive with lifetime win-rate telemetry, match filters (All / Victory / Defeat), and detailed modal breakdown per previous game.
 6. **`SettingsScreen` (`/settings`)**: System configuration for operator callsigns, sound effects, haptic feedback toggles, match durations (30s to 180s), and player limits.
 7. **`HowToPlayScreen` (`/manual`)**: Tactical field guide breaking down BLE connectivity, optical sensor aiming, virtual laser tag mechanics, and competitive arena tips.
+
+---
+
+## Standalone Game Engine Architecture (`src/game/`)
+
+Tag Arena features a completely pure, framework-agnostic game engine decoupled from React components and native hardware:
+
+- **`GameEvent.ts`**: Strongly typed discriminated union representing all arena events (`TAG_SCORED`, `TAG_MISSED`, `PLAYER_JOINED`, `PLAYER_LEFT`, `PLAYER_READY`, `STATE_CHANGED`, `SESSION_ENDED`) with sequence tracking and deterministic event IDs.
+- **`GameRules.ts`**: Configurable tournament parameters governing match durations, countdown timers, victory thresholds, standard/bonus tag points, hazard penalties, streak multipliers, and player capacities.
+- **`Scoring.ts`**: Pure scoring engine managing individual player scores, streak escalations (up to 5x multiplier), penalty deductions, accuracy percentages, and real-time leaderboard sorting.
+- **`GameTimer.ts`**: Deterministic countdown and match duration timer supporting manual simulated time stepping for unit tests and real-time interval scheduling.
+- **`GameSession.ts`**: Finite state machine managing tournament progression (`LOBBY` -> `COUNTDOWN` -> `ACTIVE` -> `PAUSED` -> `COMPLETED`/`ABORTED`), player rosters, host privileges, and participant readiness verification.
+- **`GameEngine.ts`**: Top-level coordinator providing start, pause, resume, and terminate controls, subscriber event notifications, and **strict duplicate event protection** to ensure idempotency over retransmitted network events.
 
 ---
 
